@@ -1,0 +1,410 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+<title>Beyond IAM Roles | Interactive EKS identity trace</title>
+<style>
+  :root{font:16px/1.5 system-ui,-apple-system,"Segoe UI",sans-serif;color:#142e38;background:#f3f5f2;--ink:#142e38;--muted:#455e65;--teal:#08675e;--line:#cbd6d1;--mono:ui-monospace,SFMono-Regular,Consolas,monospace}
+  *{box-sizing:border-box}
+  body{margin:0}
+  button{font:inherit;cursor:pointer}
+  button:focus-visible, .scrollboard:focus-visible{outline:3px solid #1464a7;outline-offset:3px}
+  .page{max-width:1536px;margin:auto;padding:0 clamp(14px,3vw,48px) 25px}
+  .mast{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:17px 0;border-bottom:1px solid var(--line);font-size:.72rem;font-weight:750;letter-spacing:.14em;text-transform:uppercase}
+  .mark{display:flex;align-items:center;gap:10px}
+  .mark span{background:#193f44;color:white;letter-spacing:0;border-radius:6px;padding:3px 7px;font:700 .88rem/1.3 var(--mono)}
+  .offline{display:flex;align-items:center;gap:7px;letter-spacing:.08em;color:var(--teal)}
+  .offline:before{content:"";width:8px;height:8px;border-radius:100%;background:#167567}
+  header h1{font-size:clamp(2rem,4vw,3.8rem);line-height:1.04;letter-spacing:-.05em;margin:24px 0 9px}
+  header p{max-width:870px;margin:0 0 22px;font-size:clamp(.96rem,1.3vw,1.15rem);color:var(--muted)}
+  .surface{border:1px solid #c4cfcb;border-radius:16px;overflow:hidden;background:#fff;box-shadow:0 8px 26px #173a3820}
+  .transport,.steps-nav{display:none}
+  .enhanced .transport{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;padding:12px 17px;border-bottom:1px solid #d5ded9;background:#f9fbf9}
+  .counter{font:bold .82rem var(--mono);letter-spacing:.04em}
+  .controlgroup{display:flex;flex-wrap:wrap;gap:6px}
+  .controlgroup button{background:white;border:1px solid #bccbc5;border-radius:7px;padding:6px 12px;color:#213e45;font-size:.86rem;font-weight:650;min-height:36px}
+  .controlgroup .primary{background:#183f43;border-color:#183f43;color:white}
+  .controlgroup button:hover:not(:disabled){filter:brightness(.94)}
+  .controlgroup button:disabled{color:#677476;background:#f2f4f2;border-color:#dbe0dc;cursor:default}
+  .enhanced .steps-nav{display:block;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:thin}
+  .rail{list-style:none;padding:0;margin:0;display:grid;grid-template-columns:repeat(7,minmax(104px,1fr));min-width:764px}
+  .rail li{min-width:0}
+  .rail button{display:flex;width:100%;align-items:center;gap:7px;border:0;border-bottom:3px solid transparent;background:#fff;color:#486067;text-align:left;padding:13px 10px 11px;font-size:.82rem;line-height:1.18;font-weight:650;min-height:53px}
+  .rail button:hover{background:#f0f5f3}
+  .rail button[aria-current=step]{background:#e5f2ed;border-color:var(--teal);color:#094f49}
+  .rail button:focus-visible{outline-offset:-4px}
+  .ordinal{font:650 .7rem var(--mono);border:1px solid #bdcbc6;border-radius:50%;min-width:23px;height:23px;display:grid;place-items:center}
+  [aria-current=step] .ordinal{background:var(--teal);border-color:var(--teal);color:#fff}
+  .layout{display:grid;grid-template-columns:minmax(0,2.25fr) minmax(255px,.86fr)}
+  figure{margin:0;min-width:0}
+  .scrollboard{overflow-x:auto;scrollbar-width:thin}
+  #map{width:100%;height:auto;display:block}
+  figcaption{padding:10px 17px 14px;font-size:.78rem;color:#486067;border-top:1px solid #e3e9e5}
+  .mobile-hint{display:none}
+  .detail{padding:clamp(18px,2.1vw,30px);border-left:1px solid var(--line);background:#fafbf9;min-width:0}
+  .overline{color:#39615c;text-transform:uppercase;letter-spacing:.12em;font-size:.68rem;font-weight:780}
+  h2{margin:8px 0 12px;font-size:clamp(1.4rem,2.1vw,2.1rem);letter-spacing:-.035em;line-height:1.13}
+  .detail p{margin:0 0 16px}
+  #explanation{color:#24434c;font-size:1rem}
+  .receipt{border-left:3px solid var(--teal);padding:11px 13px;background:#e7f2ef;border-radius:0 7px 7px 0;margin:16px 0}
+  .receipt code{display:block;margin-top:5px;font:600 .82rem/1.55 var(--mono);white-space:pre-wrap;overflow-wrap:anywhere;color:#193e42}
+  .detail[data-result=deny] .receipt{border-color:#a34338;background:#faede7}
+  .detail[data-result=deny] .receipt .overline{color:#883b31}
+  .note{font-size:.86rem;color:#4b6067}
+  .note a{color:var(--teal);font-weight:600}
+  .foot{margin:15px 3px 0;display:flex;flex-wrap:wrap;justify-content:space-between;gap:6px;font-size:.8rem;color:var(--muted)}
+  .sr{position:absolute;height:1px;width:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+  noscript p{margin:8px 16px}
+  #map .device .frame,#map .wire .line,#map .outcome .frame{transition:stroke .18s,stroke-width .18s,fill .18s}
+  .enhanced #map .device.on .frame{fill:#fff6da;stroke:#96621b;stroke-width:3}
+  .enhanced #map .wire:not(.on) .line{opacity:.42}
+  .enhanced #map .wire.on .line{stroke-width:4}
+  .enhanced #map .outcome.on .frame{stroke-width:3.5}
+  .enhanced #map .outcome:not(.on) .frame{fill:#f4f6f4;stroke:#d6dfdb}
+  .enhanced #map[data-result=deny] #node-gw.on .frame{stroke:#a34338;fill:#fff0eb}
+  .enhanced #map[data-result=allow] #node-backend.on .frame{stroke:#087165;fill:#e2f5ee}
+  @media(max-width:1020px){.layout{grid-template-columns:1fr}.detail{border-left:0;border-top:1px solid var(--line);display:grid;grid-template-columns:1.2fr 1fr;column-gap:20px;padding:18px}.detail-main{grid-column:1}.detail-extra{grid-column:2}.receipt{margin-top:0}.detail p:last-child{margin-bottom:0}.rail{min-width:738px}}
+  @media(max-width:600px){.mast{padding:12px 0}.page{padding:0 10px 20px}header h1{margin-top:18px}header p{margin-bottom:15px}.surface{border-radius:11px}.enhanced .transport{padding:8px 10px}.controlgroup{gap:4px}.controlgroup button{padding:5px 8px;font-size:.78rem}.counter{font-size:.72rem}.detail{display:block;padding:15px}.detail p{margin:0 0 12px}.receipt{margin:12px 0}.scrollboard #map{min-width:670px}.mobile-hint{display:inline}.keyboard-hint{display:none}}
+  @media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;scroll-behavior:auto!important}}
+  @media print{.transport,.steps-nav,.foot{display:none!important}.page{padding:0}.surface{box-shadow:none}.layout{display:block}.detail{border:0}.scrollboard #map{min-width:0}}
+  .chapter-link{display:inline-block;color:#075e56;font-weight:700;margin:0 0 16px}
+  .issuer-page{max-width:970px;margin:0 auto 30px;padding:clamp(16px,3vw,40px);background:white;border:1px solid var(--line);border-radius:16px}
+  .issuer-page h1{line-height:1.13;font-size:clamp(1.7rem,4vw,2.7rem);margin:.35em 0}
+  .issuer-track{display:flex;flex-wrap:wrap;gap:6px;margin:18px 0}
+  .issuer-track button{border:1px solid var(--line);border-radius:20px;padding:6px 12px;background:white;color:var(--ink)}
+  .issuer-track button[aria-current=step]{background:#183f43;color:white}
+  .exchange{display:grid;grid-template-columns:1fr minmax(42px,.7fr) 1fr;align-items:center;margin:24px 0}
+  .exchange b{background:#e8f4ef;padding:14px 8px;border:1px solid #a6c8bc;border-radius:8px;text-align:center}
+  .channel{position:relative;border-top:2px solid #35746a}.channel:after{content:"";position:absolute;right:0;top:-5px;border:4px solid transparent;border-left:7px solid #35746a}
+  .dot{position:absolute;top:-7px;left:0;width:12px;height:12px;border-radius:50%;background:#a75c16}
+  @keyframes transfer{from{left:0}to{left:calc(100% - 12px)}}
+  @media(prefers-reduced-motion:no-preference){.channel .dot{animation:transfer 1.4s ease-in-out both}}
+</style>
+</head>
+<body>
+<main class="page">
+  <div class="mast"><div class="mark"><span>id</span> Workload identity / Field notes</div><div class="offline">Offline demo</div></div>
+  <header>
+    <h1>Follow the caller.</h1>
+    <a class="chapter-link" href="#issuer">Inside the IAM issuer: template, signer and public keys &rarr;</a>
+    <p>One EKS pod, two requests to the same API. Step through where the identity comes from, why the first request stops, and what lets the second one through.</p>
+  </header>
+  <section class="surface" aria-label="Interactive request trace">
+    <div class="transport">
+      <span class="counter" id="counter">STEP 01 / 07</span>
+      <div class="controlgroup" role="group" aria-label="Playback controls">
+        <button id="restart" type="button" aria-label="Restart from the first step">Restart</button>
+        <button id="back" type="button" aria-label="Previous step">Back</button>
+        <button id="play" type="button" aria-label="Play automatic walkthrough" aria-pressed="false">Play</button>
+        <button id="next" type="button" class="primary" aria-label="Next step">Next &rarr;</button>
+      </div>
+    </div>
+    <nav class="steps-nav" aria-label="Jump to a step"><ol id="rail" class="rail"></ol></nav>
+    <div class="layout">
+      <figure>
+        <div class="scrollboard" tabindex="0" role="region" aria-label="Architecture diagram, scrollable on small screens">
+          <svg id="map" xmlns="http://www.w3.org/2000/svg" width="1200" height="730" viewBox="0 0 1200 730" role="img" aria-labelledby="map-title map-desc" font-family="DejaVu Sans,Arial,sans-serif">
+            <title id="map-title">Beyond IAM Roles: An EKS workload identity from pod to API</title>
+            <desc id="map-desc">The EKS control plane attests workload facts to the IAM workload identity provider. The provider issues signed credentials and publishes public keys. The Python pod requests a JWT-SVID over a CSI-mounted Unix socket from the EKS Pod Identity Agent. The pod, not the node agent, then calls agentgateway. A request without a token was rejected with HTTP 401. On a valid token, agentgateway authenticates the issuer, signature, audience and expiry, authorizes the subject, and forwards to an echo service that returned HTTP 200. The operator supplied the public keys inline at setup, not per request.</desc>
+            <defs>
+              <style>
+                .zone{stroke-width:1.4}.band{font-size:15px;font-weight:700;letter-spacing:2px;fill:#28454c}
+                .frame{stroke-width:1.6}.device .frame{fill:white;stroke:#aebfbd}
+                .device .dtitle{font-size:20px;font-weight:700;fill:#183641}.device .ds{font-size:15px;fill:#3c5661}
+                .glyph{fill:none;stroke:#2d6871;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+                .wire .line{fill:none;stroke-width:2.7;stroke-linecap:round;stroke-linejoin:round}
+                .wire text{font-size:15px;font-weight:600;fill:#36535e}
+                .facts{stroke:#4a6686}.keys{stroke:#6f5a95;stroke-dasharray:6 6}.svid{stroke:#9b611e}.req{stroke:#147268}
+                .outcome .big{font-size:28px;font-weight:700}.outcome .what{font-size:18px;font-weight:700;fill:#213a43}
+                .outcome .how{font-size:14px;fill:#435b65}
+              </style>
+              <marker id="arr-facts" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M1 1L11 6 1 11Z" fill="#4a6686"/></marker>
+              <marker id="arr-key" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M1 1L11 6 1 11Z" fill="#6f5a95"/></marker>
+              <marker id="arr-token" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M1 1L11 6 1 11Z" fill="#9b611e"/></marker>
+              <marker id="arr-http" markerUnits="userSpaceOnUse" markerWidth="12" markerHeight="12" refX="10" refY="6" orient="auto"><path d="M1 1L11 6 1 11Z" fill="#147268"/></marker>
+            </defs>
+            <rect width="1200" height="730" fill="#fff"/>
+            <rect x="28" y="24" width="8" height="55" rx="4" fill="#126c61"/>
+            <text x="54" y="40" font-weight="700" font-size="15" letter-spacing="2.4" fill="#39615c">ARCHITECTURE NOTE  /  EKS WORKLOAD IDENTITY</text>
+            <text x="52" y="78" font-weight="700" font-size="34" fill="#153541">From pod identity to an API decision</text>
+            <rect class="zone" x="26" y="104" width="1148" height="155" rx="16" stroke="#c3d2e0" fill="#eef3f8"/>
+            <text class="band" x="49" y="137">AWS CONTROL PLANE</text>
+            <rect class="zone" x="26" y="296" width="1148" height="270" rx="16" stroke="#c4d6ce" fill="#f1f7f3"/>
+            <text class="band" x="49" y="326">EKS CLUSTER</text>
+            <rect class="zone" x="49" y="343" width="531" height="205" rx="12" fill="#fbfcfa" stroke="#a9beb4" stroke-dasharray="5 4"/>
+            <text x="68" y="368" font-size="14" font-weight="700" letter-spacing="1.6" fill="#4e6861">LINUX WORKER</text>
+
+            <g id="edge-facts" class="wire">
+              <path id="path-facts" class="line facts" d="M336 193H432" marker-end="url(#arr-facts)"/>
+              <text x="384" y="182" text-anchor="middle">facts</text>
+            </g>
+            <g id="edge-publish" class="wire">
+              <path id="path-publish" class="line keys" d="M748 193H861" marker-end="url(#arr-key)"/>
+              <text x="805" y="182" text-anchor="middle">publishes</text>
+            </g>
+            <g id="edge-issue" class="wire">
+              <path id="path-issue" class="line svid" d="M483 235V361" marker-end="url(#arr-token)"/>
+              <text x="499" y="282">AWS-signed credential</text>
+            </g>
+            <g id="edge-pin" class="wire">
+              <path id="path-pin" class="line keys" d="M1009 235V392H776V455" marker-end="url(#arr-key)"/>
+              <text x="889" y="379" text-anchor="middle">Inline JWKS at setup</text>
+            </g>
+            <g id="edge-fetch" class="wire">
+              <path id="path-fetch" class="line svid" d="M185 455V402H326" marker-end="url(#arr-token)"/>
+              <text x="197" y="390">FetchJWTSVID</text>
+            </g>
+            <g id="edge-return" class="wire">
+              <path id="path-return" class="line svid" d="M413 436V474H315" marker-end="url(#arr-token)"/>
+              <text x="323" y="462">JWT-SVID</text>
+            </g>
+            <g id="edge-request" class="wire">
+              <path id="path-request" class="line req" d="M315 509H644" marker-end="url(#arr-http)"/>
+              <text id="request-caption" x="480" y="497" text-anchor="middle">Request to the tool</text>
+            </g>
+            <g id="edge-forward" class="wire">
+              <path id="path-forward" class="line req" d="M907 509H982" marker-end="url(#arr-http)"/>
+              <text x="943" y="498" text-anchor="middle">allow</text>
+            </g>
+
+            <g id="node-eks" class="device" transform="translate(49 152)">
+              <rect class="frame" width="285" height="81" rx="11"/>
+              <g class="glyph" transform="translate(16 13)"><rect x="1" y="1" width="27" height="12" rx="3"/><rect x="1" y="17" width="27" height="12" rx="3"/><path d="M7 7h3m-3 16h3"/></g>
+              <text class="dtitle" x="60" y="35">EKS control plane</text><text class="ds" x="17" y="64">Attests the pod's runtime facts</text>
+            </g>
+            <g id="node-iam" class="device" transform="translate(437 152)">
+              <rect class="frame" width="309" height="81" rx="11"/>
+              <g class="glyph" transform="translate(17 13)"><path d="M15 0 27 5v10c0 8-7 13-12 16C9 28 3 23 3 15V5Z"/><path d="m9 15 4 4 8-9"/></g>
+              <text class="dtitle" x="61" y="35">IAM provider</text><text class="ds" x="17" y="64">EKS template + JWT signer</text>
+            </g>
+            <g id="node-keys" class="device" transform="translate(866 152)">
+              <rect class="frame" width="286" height="81" rx="11"/>
+              <g class="glyph" transform="translate(18 15)"><circle cx="8" cy="10" r="7"/><path d="M15 10h14m-5 0v5m4-5v4"/></g>
+              <text class="dtitle" x="59" y="35">Issuer public keys</text><text class="ds" x="17" y="64">Published as JWKS</text>
+            </g>
+            <g id="node-agent" class="device" transform="translate(332 366)">
+              <rect class="frame" width="234" height="68" rx="10"/><text class="dtitle" x="12" y="28">Pod Identity Agent</text>
+              <text class="ds" x="14" y="52">Node-local Workload API</text>
+            </g>
+            <g id="node-pod" class="device" transform="translate(68 459)">
+              <rect class="frame" width="243" height="74" rx="10"/>
+              <g class="glyph" transform="translate(14 10)"><path d="m3 8 12-6 12 6v14l-12 6-12-6Zm0 0 12 6 12-6m-12 6v14"/></g>
+              <text class="dtitle" x="55" y="32">Python pod</text><text class="ds" x="15" y="57">Runs as release-agent</text>
+            </g>
+            <g id="node-gw" class="device" transform="translate(650 460)">
+              <rect class="frame" width="254" height="83" rx="11"/>
+              <g class="glyph" transform="translate(15 14)"><path d="M4 28V4h23v24M11 28V11h9v17M1 28h10m9 0h10"/></g>
+              <text class="dtitle" x="58" y="35">agentgateway</text><text class="ds" x="16" y="64">Strict JWT + exact subject rule</text>
+            </g>
+            <g id="node-backend" class="device" transform="translate(987 460)">
+              <rect class="frame" width="165" height="83" rx="11"/><text class="dtitle" x="16" y="35">Tool API</text>
+              <text class="ds" x="16" y="64">Echo backend</text>
+            </g>
+            <text class="band" x="43" y="601">OBSERVED  /  SAME ROUTE, SAME CALLER</text>
+            <g id="result-deny" class="outcome" transform="translate(30 617)">
+              <rect class="frame" width="552" height="68" rx="11" fill="#fcf0ea" stroke="#cf9284"/>
+              <text class="big" x="20" y="44" fill="#913c30">401</text><text class="what" x="104" y="29">No bearer token</text>
+              <text class="how" x="104" y="51">Rejected at the gateway; no upstream call.</text>
+            </g>
+            <g id="result-allow" class="outcome" transform="translate(600 617)">
+              <rect class="frame" width="570" height="68" rx="11" fill="#e7f4ed" stroke="#79a595"/>
+              <text class="big" x="20" y="44" fill="#14675c">200</text><text class="what" x="104" y="29">Valid token + allowed subject</text>
+              <text class="how" x="104" y="51">Forwarded; the access log includes the SPIFFE subject.</text>
+            </g>
+            <text x="42" y="713" font-size="14" fill="#455e65">Gold: credential delivery   /   Teal: application request   /   Dashed violet: public-key setup, not a per-request lookup</text>
+            <g id="packet" visibility="hidden" aria-hidden="true">
+              <circle r="11" fill="#fff" stroke="#fff" stroke-width="2"/><circle id="packet-core" r="8" fill="#147268"/>
+            </g>
+          </svg>
+        </div>
+        <figcaption>Illustrated trace, not a live cluster. Example names are generic. <span class="mobile-hint">Scroll the diagram sideways to inspect it. </span>Only the 401 and 200 outcomes are recorded test results.</figcaption>
+      </figure>
+      <aside class="detail" id="scene" aria-labelledby="scene-title">
+        <div class="detail-main">
+          <span class="overline" id="phase">Setup / Trust configuration</span>
+          <h2 id="scene-title">Configure trust before sending traffic.</h2>
+          <p id="explanation">Bind the service account to an IAM role, provider and EKS template. Configure the gateway to trust the issuer and public keys.</p>
+        </div>
+        <div class="detail-extra">
+          <div class="receipt"><span class="overline" id="receipt-label">Configuration checkpoint</span><code id="receipt-text">workloadIdentityConfig.enabled: true</code></div>
+          <p class="note" id="note">The JWKS contains public keys, not a token or a private signing key.</p>
+        </div>
+      </aside>
+    </div>
+    <noscript><p>JavaScript is off. The diagram shows the complete flow: configure trust, attest the workload, reject the tokenless request, fetch the credential over the socket, present it, verify it, and forward the authorized request.</p></noscript>
+  </section>
+  <div class="foot"><span>JWT-SVID / account-scoped EKS template / inline public keys in this lab</span><span class="keyboard-hint">Keys: &larr; &rarr; to step &middot; Home / End to jump</span></div>
+  <p class="note">Hands-on lab, deep dive and source: <a href="https://github.com/GajaOnCloud/eks-agent-workload-identity">github.com/GajaOnCloud/eks-agent-workload-identity</a></p>
+  <span id="announcement" class="sr" role="status" aria-live="polite" aria-atomic="true"></span>
+</main>
+<main id="issuer-page" class="issuer-page" hidden>
+  <a class="chapter-link" href="#trace">&larr; Back to the gateway trace</a>
+  <div class="overline">Field notes / Issuer internals</div>
+  <h1 tabindex="-1">Who signs the workload's name?</h1>
+  <p>A provider defines a trust domain. A template tells AWS which workload facts to accept and how to turn them into a name. A signer proves that AWS issued the token. Follow one example below.</p>
+  <nav class="issuer-track" aria-label="Issuer walkthrough steps"></nav>
+  <section aria-live="polite" aria-atomic="true">
+    <div class="overline" id="issuer-count"></div><h2 id="issuer-heading"></h2>
+    <div class="exchange"><b id="sender"></b><span class="channel" aria-hidden="true"></span><b id="receiver"></b></div>
+    <p id="issuer-detail"></p><div class="receipt"><span class="overline">Illustrative detail</span><code id="issuer-example"></code></div>
+  </section>
+  <div class="controlgroup"><button type="button" id="issuer-prev">Back one step</button><button type="button" id="issuer-next" class="primary">Next step &rarr;</button><button type="button" id="issuer-reset">Restart</button></div>
+  <p class="note">Logical flow, not a packet capture. Key publication is a setup and rotation operation, not a consequence of every token request. No network calls, real tokens or private keys are used here.</p>
+  <p class="note">Read the full chapter: <a href="https://github.com/GajaOnCloud/eks-agent-workload-identity/blob/main/docs/inside-the-issuer.md">Inside the IAM issuer</a></p>
+</main>
+<script>
+(() => {
+  'use strict';
+  const steps = [
+    {tab:'Set trust', phase:'Setup / Trust configuration', title:'Configure trust before sending traffic.',
+      body:'Associate the release-agent service account with the dedicated pod role, SPIFFE provider and EKS template. On a separate HTTPRoute, pin the trusted issuer, audience and allowed workload subject.',
+      label:'Configuration checkpoint', evidence:'workloadIdentityConfig.enabled: true\njwtAuthentication.mode: Strict',
+      note:'In the lab, the operator fetched the public JWKS and embedded it in the policy. There is no live gateway-to-AWS lookup on each request.',
+      nodes:['iam','keys','gw'], edges:['publish','pin'], travel:['publish','pin'], color:'#6f5a95'},
+    {tab:'Attest pod', phase:'AWS / Identity issuance', title:'EKS vouches for the workload.',
+      body:'EKS attests facts about the pod. If they satisfy the template, AWS establishes the SPIFFE identity in the workload’s IAM role session. The role still governs its AWS permissions.',
+      label:'Illustrative subject · not a credential', evidence:'spiffe://<trust-domain>/<region>/eks/<cluster>/ns/gateway-lab/sa/release-agent',
+      note:'The default path names a service account in a cluster and namespace. Two replicas under that service account share the subject; it does not identify a user or conversation.',
+      nodes:['eks','iam','pod'], edges:['facts'], travel:['facts'], color:'#4a6686'},
+    {tab:'No token', phase:'Observed / Control request', title:'Send the request without a token.',
+      body:'The Python pod calls the test route without an Authorization header. Strict JWT authentication stops the request at agentgateway before it reaches the tool.',
+      label:'Gateway evidence · observed', evidence:'HTTP 401   reason=JwtAuth\nno bearer token found',
+      note:'This is the control. If the route returned 200 here, stop: the successful call later would not demonstrate that authentication was enforced.',
+      nodes:['pod','gw'], edges:['request'], travel:['request'], result:'deny', caption:'No Authorization header', color:'#a34338'},
+    {tab:'Ask socket', phase:'Node / Workload API', title:'Ask the local socket for a token.',
+      body:'In the same pod, Python calls FetchJWTSVID for audience agent-gateway. The Pod Identity Agent is on the node; the CSI driver makes its Unix socket accessible inside the container.',
+      label:'Python call', evidence:'client.fetch_jwt_svid(\n    audience={"agent-gateway"}\n)',
+      note:'Our first attempt stopped here before Python even started: kubelet reported FailedMount. An ACTIVE add-on is not enough. Verify spiffe.csi.eks.amazonaws.com on the scheduled node.',
+      nodes:['pod','agent'], edges:['fetch'], travel:['fetch'], color:'#9b611e'},
+    {tab:'Get SVID', phase:'Node / Credential delivery', title:'Return the signed JWT-SVID.',
+      body:'The node agent returns the AWS-signed token to Python. It names the release workload as its subject and the gateway as its intended audience. AWS signs it; the pod does not.',
+      label:'Credential contents · illustrative', evidence:'sub: spiffe://…/sa/release-agent\naud: agent-gateway\nexp: <expiration>',
+      note:'The node agent can serve a cached, unexpired token for this audience. The moving packet is the local reply, not a claim that AWS issued a new JWT on this fetch. Never log the token itself.',
+      nodes:['iam','agent','pod'], edges:['issue','return'], travel:['return'], color:'#9b611e'},
+    {tab:'Verify JWT', phase:'Gateway / Authentication', title:'Verify the authenticated retry.',
+      body:'The pod sends the same HTTP request with Authorization: Bearer <JWT-SVID>. Agentgateway verifies the signature with a trusted public key, then checks issuer, audience and expiry.',
+      label:'Authentication checks', evidence:'signature ✓   iss ✓\naud ✓         exp ✓',
+      note:'The HTTPS issuer identifies the signer. It is not the tool’s hostname or the SPIFFE subject. The lab used an isolated HTTP listener; use HTTPS in a real deployment.',
+      nodes:['pod','keys','gw'], edges:['request','pin'], travel:['request'], caption:'Authorization: Bearer <JWT>', color:'#147268'},
+    {tab:'Authorize', phase:'Observed / Authorization and forwarding', title:'Authorize the subject and forward.',
+      body:'The route’s authorization rule compares the verified sub claim with the permitted SPIFFE ID. It matches, so agentgateway forwards the request to the read-only backend. This time the response is 200.',
+      label:'Gateway evidence · observed, anonymized', evidence:'HTTP 200   upstream=<backend>\njwt.sub=spiffe://…/sa/<service-account>',
+      note:'These two requests show required authentication and admission of the expected caller. A wrong audience (expected 401) and a different valid subject (expected 403) are separate negative tests.',
+      nodes:['gw','backend'], edges:['forward'], travel:['forward'], result:'allow', caption:'Authorization: Bearer <JWT>', color:'#147268'}
+  ];
+  const el = id => document.getElementById(id);
+  const board = el('map'), rail = el('rail'), reduced = matchMedia('(prefers-reduced-motion: reduce)');
+  let index = 0, playing = false, timer = null, frame = null;
+  const navButtons = steps.map((step, i) => {
+    const li = document.createElement('li'), button = document.createElement('button'), number = document.createElement('span');
+    button.type = 'button'; button.setAttribute('aria-controls','scene');
+    button.setAttribute('aria-label',`Step ${i + 1}: ${step.tab}`);
+    number.className='ordinal'; number.textContent=String(i + 1);
+    button.append(number, document.createTextNode(step.tab));
+    button.addEventListener('click', () => jump(i));
+    li.append(button); rail.append(li); return button;
+  });
+  function stopMotion() {
+    if (frame !== null) cancelAnimationFrame(frame);
+    frame = null; el('packet').setAttribute('visibility','hidden');
+  }
+  function animate(paths, color) {
+    stopMotion();
+    if (reduced.matches || document.hidden) return;
+    const segments = paths.map(p => el(`path-${p}`));
+    const lengths = segments.map(p => p.getTotalLength());
+    const perSegment=1050;
+    el('packet-core').setAttribute('fill',color);
+    const start=performance.now();
+    function tick(now) {
+      const progress=Math.max(0,(now-start)/perSegment), part=Math.floor(progress);
+      if (part >= segments.length) { stopMotion(); return; }
+      const t=progress-part, smooth=t*t*(3-2*t);
+      const pos=segments[part].getPointAtLength(lengths[part]*smooth);
+      el('packet').setAttribute('transform',`translate(${pos.x} ${pos.y})`);
+      el('packet').setAttribute('visibility','visible');
+      frame=requestAnimationFrame(tick);
+    }
+    frame=requestAnimationFrame(tick);
+  }
+  function playback(on) {
+    playing=on;
+    clearTimeout(timer); timer=null;
+    el('play').textContent=on?'Pause':(index===steps.length-1?'Replay':'Play');
+    el('play').setAttribute('aria-pressed',String(on));
+    el('play').setAttribute('aria-label',on?'Pause automatic walkthrough':(index===steps.length-1?'Replay automatic walkthrough':'Play automatic walkthrough'));
+  }
+  function render(i, motion=true) {
+    if (i<0 || i>=steps.length) return;
+    clearTimeout(timer); stopMotion(); index=i;
+    const s=steps[i];
+    el('counter').textContent=`STEP ${String(i+1).padStart(2,'0')} / ${String(steps.length).padStart(2,'0')}`;
+    el('phase').textContent=s.phase; el('scene-title').textContent=s.title; el('explanation').textContent=s.body;
+    el('receipt-label').textContent=s.label; el('receipt-text').textContent=s.evidence; el('note').textContent=s.note;
+    board.dataset.result=el('scene').dataset.result=s.result||'';
+    el('request-caption').textContent=s.caption||'Request to the tool';
+    board.querySelectorAll('.device').forEach(n=>n.classList.toggle('on',s.nodes.includes(n.id.slice(5))));
+    board.querySelectorAll('.wire').forEach(n=>n.classList.toggle('on',s.edges.includes(n.id.slice(5))));
+    board.querySelectorAll('.outcome').forEach(n=>n.classList.toggle('on',n.id===`result-${s.result}`));
+    navButtons.forEach((b,j)=>{if(j===i)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');});
+    const viewport=rail.parentElement, button=navButtons[i];
+    const vr=viewport.getBoundingClientRect(), br=button.getBoundingClientRect();
+    if(br.left<vr.left) viewport.scrollLeft+=br.left-vr.left; else if(br.right>vr.right) viewport.scrollLeft+=br.right-vr.right;
+    el('back').disabled=i===0; el('next').disabled=i===steps.length-1;
+    el('announcement').textContent=`Step ${i+1} of ${steps.length}. ${s.title}`;
+    if (i===steps.length-1 || !playing) playback(false);
+    if (motion) animate(s.travel,s.color);
+    if (playing) timer=setTimeout(()=>render(index+1),6500);
+  }
+  function jump(i) { playback(false); render(i); }
+  el('back').addEventListener('click',()=>jump(Math.max(0,index-1)));
+  el('next').addEventListener('click',()=>jump(Math.min(steps.length-1,index+1)));
+  el('restart').addEventListener('click',()=>jump(0));
+  el('play').addEventListener('click',()=>{
+    if(playing){playback(false);stopMotion();return;}
+    playback(true);render(index===steps.length-1?0:index);
+  });
+  document.addEventListener('keydown',e=>{
+    if(location.hash==='#issuer')return;
+    if(e.altKey||e.ctrlKey||e.metaKey||e.shiftKey||(e.target instanceof Element && e.target.closest('.scrollboard')))return;
+    const target=({ArrowLeft:Math.max(0,index-1),ArrowRight:Math.min(steps.length-1,index+1),Home:0,End:steps.length-1})[e.key];
+    if(target!==undefined){e.preventDefault();jump(target);if(rail.contains(document.activeElement))navButtons[target].focus({preventScroll:true});}
+  });
+  document.addEventListener('visibilitychange',()=>{if(document.hidden){playback(false);stopMotion();}});
+  reduced.addEventListener('change',()=>{if(reduced.matches)stopMotion();});
+  document.documentElement.classList.add('enhanced');
+  render(0,false);
+})();
+</script>
+<script>
+(() => {
+  const screens=[
+    ['Provider','Establish the trust boundary','Platform owner','IAM provider','Choose an account- or organization-scoped SPIFFE provider. Its trust domain names workloads. Its HTTPS issuer identifies the authority that a JWT verifier trusts. The two strings have different jobs.','SPIFFE domain: workloads.example.org\nJWT issuer: https://<issuer-id>.workloads.tokens.sts.global.api.aws'],
+    ['Template','Define which names EKS may obtain','IAM template','EKS association','The attestation policy specifies who may vouch for a workload and which facts must match. The path pattern specifies how to name it. The Pod Identity association selects the provider and template for a service account. Neither the template nor the association signs anything. Custom templates can add pod name, pod UID or node name.','Default path (simplified): {aws:RequestedRegion}/eks/{ClusterName}/ns/{Namespace}/sa/{ServiceAccount}'],
+    ['Attestation','Build a subject from verified facts','EKS','AWS STS','EKS attests cluster name and ARN, namespace, service account, pod name, pod UID and node name. STS evaluates the attestation policy and binds the resulting identity to the role session. The pod cannot choose a more privileged subject by sending a different HTTP header.','namespace = gateway-lab    service account = release-agent\nsub = spiffe://workloads.example.org/us-east-1/eks/demo/ns/gateway-lab/sa/release-agent'],
+    ['JWT signer','Sign the workload credential','Managed JWT signer','Pod Identity Agent','When a JWT-SVID is needed, AWS signs the token with the provider’s private signing key. The claims bind the workload subject to the requested audience and an expiration. The pod receives the signed token through the socket, never the private key. The agent caches one token per audience; calling STS GetWebIdentityToken through the SDK returns a fresh token each time.','Protected header: alg, kid\nSigned claims: iss, sub, aud, exp, iat, jti\nCompact JWT: header.payload.signature'],
+    ['Public JWKS','Publish the verifier’s half of the key pair','Issuer discovery','Gateway key set','AWS publishes public keys independently of individual tokens. Start with the issuer from trusted IAM configuration. Read its OpenID Connect discovery document and follow jwks_uri. In our lab the operator copied this public key set into the gateway policy.','Trusted issuer + /.well-known/openid-configuration\n  → jwks_uri → JSON Web Key Set (JWKS)'],
+    ['Verification','Verify the signature, then decide access','Signed request','Gateway policy','The gateway uses kid to find a candidate in its trusted key set and checks the signature with a permitted algorithm. It then verifies issuer, audience and expiration. Only a separate rule admitting the verified subject authorizes the route. An unknown key is not a reason to trust keys supplied by the caller.','Authentication: signature + iss + aud + exp\nAuthorization: verified sub equals permitted workload\nRotation: refresh trusted JWKS; inline snapshots do not refresh themselves.']
+  ];
+  const page=document.getElementById('issuer-page'), trace=document.querySelector('main.page'), nav=page.querySelector('nav'), by=id=>document.getElementById(id);
+  let at=0;
+  const buttons=screens.map((s,i)=>{const b=document.createElement('button');b.type='button';b.textContent=`${i+1}. ${s[0]}`;b.onclick=()=>show(i);nav.append(b);return b;});
+  function show(i){at=Math.min(screens.length-1,Math.max(0,i));const s=screens[at];
+    for(const [id,value] of Object.entries({'issuer-count':`STEP ${at+1} OF ${screens.length}`,'issuer-heading':s[1],sender:s[2],receiver:s[3],'issuer-detail':s[4],'issuer-example':s[5]}))by(id).textContent=value;
+    buttons.forEach((b,j)=>{if(j===at)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current')});
+    const dot=document.createElement('i');dot.className='dot';page.querySelector('.channel').replaceChildren(dot);
+    by('issuer-prev').disabled=at===0;by('issuer-next').disabled=at===screens.length-1;
+  }
+  by('issuer-prev').onclick=()=>show(at-1);by('issuer-next').onclick=()=>show(at+1);by('issuer-reset').onclick=()=>show(0);
+  function route(){const deep=location.hash==='#issuer';if(deep&&by('play').getAttribute('aria-pressed')==='true')by('play').click();trace.hidden=deep;page.hidden=!deep;
+    if(deep){show(0);page.querySelector('h1').focus({preventScroll:true});}else if(location.hash==='#trace'){trace.querySelector('.chapter-link').focus({preventScroll:true});}window.scrollTo(0,0);
+  }
+  document.addEventListener('keydown',e=>{if(page.hidden||e.altKey||e.ctrlKey||e.metaKey||e.shiftKey)return;const n={ArrowRight:at+1,ArrowLeft:at-1,Home:0,End:screens.length-1}[e.key];if(n!==undefined){e.preventDefault();show(n);if(nav.contains(document.activeElement))buttons[at].focus();}});
+  window.addEventListener('hashchange',route);route();
+})();
+</script>
+</body>
+</html>
